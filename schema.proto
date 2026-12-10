@@ -87,6 +87,8 @@ message Wrapper {
         ENCODERRAW = 77;
         TIMEBEACONSAMPLE = 78;
         CYCBALSTATE = 79;
+        VFDFAST = 80;
+        VFDSLOW = 81;
     }
 
     DataType type = 1;
@@ -1213,4 +1215,37 @@ message CycBalState {
     float rpm             = 9;  // rotor speed, RPM
     bool  enabled         = 10; // cyclic balancer master enable
     bool  tripped         = 11; // trip latch state
+}
+
+// ================= VFD (test-stand drive) =================
+// Sent by ESP32VfdCtrl (LilyGO T-CAN485 reading a CHUEUN CA500 / KD600-family VFD over
+// Modbus RTU). A value the drive did not answer in that poll is sent as NaN; the ingest
+// server drops non-finite fields, so a gap in Influx means "not read", never a fake 0.
+// VfdFast: one per VFD poll (about 4 Hz at 9600 baud), the values that move with the motor.
+message VfdFast {
+    int64 time          = 1; // µs since epoch
+    float out_freq_hz   = 2; // output frequency, Hz
+    float out_current_a = 3; // output current, A
+    float out_power_kw  = 4; // output power, kW
+    float bus_voltage_v = 5; // DC bus voltage, V
+    float speed_rpm     = 6; // motor speed estimate, rpm
+    float torque_pct    = 7; // output torque, % of motor rated torque
+}
+
+// VfdSlow: once per second and at once on any change of run_state or fault_code.
+// Also carries the health of the Modbus link, so a comms-loss stop (Err27) can be traced.
+message VfdSlow {
+    int64  time            = 1;  // µs since epoch
+    uint32 run_state       = 2;  // register 0x3000: 1 running forward, 2 reverse, 3 stopped; 0 not read
+    uint32 fault_code      = 3;  // register 0x8000: n = panel "Err<n>", 0 = no fault (valid when online)
+    float  set_freq_hz     = 4;  // frequency setpoint the drive is using, Hz
+    float  out_voltage_v   = 5;  // output voltage, V
+    float  comm_set_pct    = 6;  // setpoint written over Modbus, % of max frequency (P0-14)
+    float  torque_set_pct  = 7;  // torque setpoint, % of motor rated torque
+    bool   online          = 8;  // the drive answered in the latest poll
+    uint32 mb_ok           = 9;  // Modbus requests answered since boot
+    uint32 mb_err          = 10; // Modbus requests failed since boot
+    uint32 last_mb_err     = 11; // last ModbusMaster result code (0 = none, 226 = timeout)
+    uint32 max_poll_gap_ms = 12; // longest time between two good polls in the last second, ms
+    float  max_hz          = 13; // speed limit set on the board, Hz
 }
